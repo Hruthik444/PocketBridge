@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#100f1b">
+  <title>PocketBridge</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js?v=natural-scroll-2" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="PocketBridge home"><span class="brand-mark" aria-hidden="true"></span>PocketBridge</a>
+      <span class="badge" id="badge"><span class="dot" aria-hidden="true"></span><span id="badge-text">Local Wi-Fi</span></span>
+    </header>
+
+    <div class="signal-art" aria-hidden="true">
+      <span class="orbit orbit-outer"></span><span class="orbit orbit-inner"></span>
+      <span class="spark spark-left"></span><span class="spark spark-right"></span>
+      <span class="phone-tile"><span class="phone"><span class="phone-screen"></span></span></span>
+    </div>
+
+    <section id="pairing" aria-labelledby="pair-title">
+      <div class="intro">
+        <h1 id="pair-title">Pair your <em>phone.</em></h1>
+        <p>Enter the six-digit code shown in PocketBridge on your laptop.</p>
+      </div>
+      <form id="pair-form" class="glass">
+        <label for="code">Pairing code</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" placeholder="000000" required aria-describedby="pair-feedback">
+        <p id="pair-feedback" class="feedback" role="status"></p>
+        <button id="pair-button" class="primary" type="submit" disabled><span id="pair-action">Pair device</span><span aria-hidden="true">→</span></button>
+      </form>
+    </section>
+
+    <section id="dashboard" aria-labelledby="dashboard-title" hidden>
+      <div class="intro">
+        <h1 id="dashboard-title">Your <em>dashboard.</em></h1>
+        <p>Control your laptop over local Wi-Fi.</p>
+      </div>
+      <div class="glass touchpad-card">
+        <div class="touchpad-heading"><h2>Touchpad</h2><button id="expand-pad" type="button" aria-pressed="false">⛶ Expand</button></div>
+        <p id="control-state" role="status">Connecting phone controls…</p>
+        <div class="touchpad-row">
+          <div id="touchpad" aria-label="Touchpad gesture area" aria-disabled="true"><span aria-hidden="true">↖</span></div>
+          <div id="scroll-strip" role="group" aria-label="Vertical scrolling" aria-disabled="true">
+            <button type="button" data-scroll="120" aria-label="Scroll up" disabled>↑</button>
+            <div id="scroll-track" aria-label="Drag to scroll" aria-disabled="true"><span aria-hidden="true"></span><small>Scroll</small></div>
+            <button type="button" data-scroll="-120" aria-label="Scroll down" disabled>↓</button>
+          </div>
+        </div>
+        <p>Drag to move · Tap to click · Two-finger tap to right-click · Drag the scroll strip or tap its arrows to scroll</p>
+        <div class="speed-setting">
+          <label for="pointer-speed">Pointer speed</label>
+          <input id="pointer-speed" type="range" min="0.5" max="2" step="0.1" value="1">
+        </div>
+        <details class="touch-diagnostics">
+          <summary>Touch diagnostics</summary>
+          <p>Start a test, then drag one finger around the touchpad for eight seconds.</p>
+          <button id="touch-test" class="secondary" type="button" disabled>Start touch test</button>
+          <pre id="touch-result" hidden></pre>
+          <button id="copy-touch-test" class="secondary" type="button" hidden>Copy results</button>
+        </details>
+      </div>
+      <div class="glass launcher-card">
+        <h2>Clipboard sharing</h2>
+        <p>Transfer text between your phone and laptop. Nothing is synced automatically.</p>
+        <textarea id="shared-clipboard" maxlength="16000" rows="4" placeholder="Paste or enter text here" disabled></textarea>
+        <div class="launch-grid">
+          <button data-clipboard="paste" disabled>Paste phone</button>
+          <button data-clipboard="send" disabled>Send to PC</button>
+          <button data-clipboard="receive" disabled>Get from PC</button>
+          <button data-clipboard="copy" disabled>Copy on phone</button>
+        </div>
+        <p id="clipboard-feedback" role="status"></p>
+      </div>
+      <div class="glass launcher-card">
+        <button id="power-toggle" type="button" aria-expanded="false" aria-controls="power-panel" disabled>⚙ Power controls</button>
+        <div id="power-panel" hidden>
+        <p>Save your work before restarting or shutting down.</p>
+        <div class="launch-grid">
+          <button data-power="lock" disabled>Lock</button>
+          <button data-power="sleep" disabled>Sleep</button>
+          <button data-power="restart" disabled>Restart</button>
+          <button data-power="shutdown" disabled>Shut down</button>
+        </div>
+        <p id="power-feedback" role="status"></p>
+        </div>
+      </div>
+      <div class="glass launcher-card" id="quick-launcher">
+        <h2>Quick Launcher</h2>
+        <p>Open apps and websites on your laptop.</p>
+        <h3>Applications</h3>
+        <div class="launch-grid">
+          <button data-app="vscode" disabled>VS Code</button><button data-app="chrome" disabled>Chrome</button><button data-app="calculator" disabled>Calculator</button>
+          <button data-app="spotify" disabled>Spotify</button><button data-app="explorer" disabled>Explorer</button><button data-app="terminal" disabled>Terminal</button>
+        </div>
+        <h3>Websites · Chrome</h3>
+        <div class="launch-grid" id="website-grid">
+          <button data-url="https://instagram.com" disabled>Instagram</button><button data-url="https://youtube.com" disabled>YouTube</button><button data-url="https://chatgpt.com" disabled>ChatGPT</button>
+          <button data-url="https://github.com" disabled>GitHub</button><button data-url="https://leetcode.com" disabled>LeetCode</button><button data-url="https://google.com" disabled>Google</button>
+        </div>
+        <form id="url-form"><label for="launch-url">Custom website</label><input id="launch-url" type="text" inputmode="url" placeholder="example.com" maxlength="2048" required disabled><button class="primary" id="open-url" disabled>Open in Chrome</button></form>
+        <details><summary>Manage custom shortcuts</summary>
+          <form id="shortcut-form"><label for="shortcut-name">Shortcut name</label><input id="shortcut-name" maxlength="40" required><label for="shortcut-url">Website URL</label><input id="shortcut-url" inputmode="url" maxlength="2048" required><button class="secondary" type="submit">Save shortcut</button></form>
+          <div id="shortcut-list"></div>
+        </details>
+        <p id="launch-feedback" class="feedback" role="status"></p>
+      </div>
+      <div class="glass keyboard-card">
+        <h2>Keyboard</h2>
+        <p>Focus a field on your laptop, then send text or use a key below.</p>
+        <form id="text-form">
+          <label for="text-input">Text to send</label>
+          <textarea id="text-input" rows="3" placeholder="Type or paste on your phone" disabled></textarea>
+          <div class="keyboard-actions">
+            <button id="paste-phone" class="secondary" type="button" disabled>Paste from phone</button>
+            <button id="send-text" class="primary" type="submit" disabled>Send text</button>
+          </div>
+        </form>
+        <p id="keyboard-feedback" class="feedback" role="status"></p>
+        <div class="key-grid" aria-label="Navigation keys">
+          <button type="button" data-key="escape" disabled>Esc</button>
+          <button type="button" data-key="tab" disabled>Tab</button>
+          <button type="button" data-key="backspace" disabled>⌫</button>
+          <button type="button" data-key="delete" disabled>Del</button>
+          <button type="button" data-key="home" disabled>Home</button>
+          <button type="button" data-key="up" disabled>↑</button>
+          <button type="button" data-key="end" disabled>End</button>
+          <button type="button" data-key="page_up" disabled>Pg Up</button>
+          <button type="button" data-key="left" disabled>←</button>
+          <button type="button" data-key="down" disabled>↓</button>
+          <button type="button" data-key="right" disabled>→</button>
+          <button type="button" data-key="page_down" disabled>Pg Dn</button>
+          <button type="button" data-key="enter" disabled>Enter</button>
+        </div>
+        <p id="key-feedback" class="feedback" role="status"></p>
+      </div>
+      <div class="glass media-card">
+        <h2>Media</h2>
+        <div class="media-grid" aria-label="Media controls">
+          <button type="button" data-media="previous" aria-label="Previous track" disabled>⏮</button>
+          <button type="button" data-media="play_pause" aria-label="Play or pause" disabled>⏯</button>
+          <button type="button" data-media="next" aria-label="Next track" disabled>⏭</button>
+          <button type="button" data-media="mute" aria-label="Mute" disabled>Mute</button>
+          <button type="button" data-media="volume_down" aria-label="Volume down" disabled>Vol −</button>
+          <button type="button" data-media="volume_up" aria-label="Volume up" disabled>Vol +</button>
+        </div>
+        <p id="media-feedback" class="feedback" role="status"></p>
+      </div>
+      <div class="glass device-card">
+        <div class="device-details">
+          <span class="laptop-tile" aria-hidden="true"><span class="laptop"></span></span>
+          <div class="device-copy"><h2 id="laptop-name">Your laptop</h2><p id="connection-text" role="status">Connecting…</p></div>
+        </div>
+        <p id="dashboard-feedback" class="feedback" role="status"></p>
+        <button id="disconnect" class="secondary" type="button">Disconnect this phone</button>
+      </div>
+    </section>
+
+    <footer><span class="network-icon" aria-hidden="true"></span> Stays on your local network</footer>
+  </main>
+</body>
+</html>
