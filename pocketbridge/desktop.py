@@ -5,9 +5,10 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMainWindow,
     QMessageBox, QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+    QComboBox, QButtonGroup,
 )
 
-from .desktop_style import Backdrop, QRCanvas, app_mark, glyph, icon
+from .desktop_style import Backdrop, QRCanvas, app_mark, glyph, icon, palette, stylesheet, current_appearance
 from .network import local_ipv4
 from .server import ConnectionServer
 from .settings import Settings
@@ -72,14 +73,17 @@ class MainWindow(QMainWindow):
         self._qr_url = None
         self._device_snapshot = None
         self._view = None
+        self.appearance = self._load_appearance()
+        self._active_theme = None
         self.setWindowTitle("PocketBridge")
-        self.setMinimumSize(760, 530)
-        self.resize(1000, 716)
+        self.setMinimumSize(700, 520)
+        self.resize(1120, 760)
         app_icon = QIcon()
         for size in (24, 48, 96, 256):
             app_icon.addPixmap(app_mark(size))
         self.setWindowIcon(app_icon)
         self._build()
+        self._apply_theme()
 
         self.poll = QTimer(self, interval=160)
         self.poll.timeout.connect(self.render)
@@ -94,73 +98,173 @@ class MainWindow(QMainWindow):
     def _build(self) -> None:
         background = Backdrop()
         self.setCentralWidget(background)
-        frame = QVBoxLayout(background)
+        frame = QHBoxLayout(background)
         frame.setContentsMargins(0, 0, 0, 0)
+        frame.setSpacing(0)
+
+        sidebar = QFrame(objectName="sidebar")
+        sidebar.setMinimumWidth(166)
+        sidebar.setMaximumWidth(218)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(17, 26, 17, 22)
+        side.setSpacing(7)
+        brand_row = QHBoxLayout()
+        self.brand_icon = QLabel()
+        brand_row.addWidget(self.brand_icon)
+        brand_row.addWidget(label("PocketBridge", "brand"), 1)
+        side.addLayout(brand_row)
+        side.addSpacing(36)
+        side.addWidget(label("WORKSPACE", "eyebrow"))
+        side.addSpacing(7)
+        self.navigation = QButtonGroup(self)
+        self.navigation.setExclusive(True)
+        for name, symbol, index in (("Overview", "overview", 0), ("Devices", "phone", 1),
+                                     ("Network", "wifi", 2), ("Settings", "settings", 3)):
+            nav = button(name, "nav", symbol)
+            nav.setCheckable(True)
+            nav.setIconSize(QSize(19, 19))
+            self.navigation.addButton(nav, index)
+            nav.clicked.connect(lambda checked=False, page=index: self._navigate(page))
+            side.addWidget(nav)
+        self.navigation.button(0).setChecked(True)
+        side.addStretch()
+        self.network_badge = label("Local Wi-Fi", "pill")
+        side.addWidget(self.network_badge)
+        side.addWidget(label("PRIVATE BY DESIGN", "eyebrow"))
+        side.addWidget(label("A connection on your local Wi-Fi.", "small"))
+        frame.addWidget(sidebar)
+
+        self.pages = QStackedWidget()
+        self.pages.setObjectName("pages")
+        frame.addWidget(self.pages, 1)
+        overview, layout = self._page("Overview", "A seamless link between your devices.")
+        self.overview_page = overview
+        overview_row = QHBoxLayout()
+        overview_row.setSpacing(16)
+        overview_row.addWidget(self._pairing_card(), 11)
+        right = QVBoxLayout()
+        right.setSpacing(16)
+        right.addWidget(self._server_card())
+        right.addWidget(self._devices_card(), 1)
+        overview_row.addLayout(right, 10)
+        layout.addLayout(overview_row, 1)
+        layout.addSpacing(12)
+        layout.addWidget(label("Keep PocketBridge open while your phone is connected.", "small"))
+        self.pages.addWidget(overview)
+
+        devices, device_layout = self._page("Devices", "Manage devices connected to this laptop.")
+        self.devices_detail = self._device_page_card()
+        device_layout.addWidget(self.devices_detail)
+        device_layout.addStretch()
+        self.pages.addWidget(devices)
+
+        network, network_layout = self._page("Network", "Your secure local connection at a glance.")
+        network_layout.addWidget(self._network_page_card())
+        network_layout.addStretch()
+        self.pages.addWidget(network)
+
+        settings, settings_layout = self._page("Settings", "Personalize how PocketBridge looks and works.")
+        settings_layout.addWidget(self._settings_page_card())
+        settings_layout.addStretch()
+        self.pages.addWidget(settings)
+
+    def _page(self, title: str, description: str):
         scroll = QScrollArea(widgetResizable=True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        frame.addWidget(scroll)
         body = QWidget(objectName="content")
         scroll.setWidget(body)
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(33, 25, 33, 16)
-        layout.setSpacing(0)
-
-        header = QHBoxLayout()
-        header.setSpacing(10)
-        mark = QLabel()
-        scale = self.devicePixelRatioF()
-        logo = app_mark(round(40 * scale))
-        logo.setDevicePixelRatio(scale)
-        mark.setPixmap(logo)
-        header.addWidget(mark)
-        header.addWidget(label("PocketBridge", "brand"))
-        header.addStretch()
-        self.network_badge = label("Local Wi-Fi", "pill")
-        header.addWidget(self.network_badge, alignment=Qt.AlignmentFlag.AlignVCenter)
-        self.settings_button = button("Settings", symbol="settings")
-        self.settings_button.clicked.connect(self.edit_settings)
-        header.addWidget(self.settings_button)
-        layout.addLayout(header)
-        layout.addSpacing(15)
-        rule = QFrame(objectName="rule")
-        rule.setFixedHeight(1)
-        layout.addWidget(rule)
-        layout.addSpacing(17)
-        layout.addWidget(label("Connect your phone", "hero"))
-        layout.addSpacing(3)
-        layout.addWidget(label("Pair a phone on the same Wi-Fi network as this laptop.", "subtitle"))
-        layout.addSpacing(20)
-
-        cards = QHBoxLayout()
-        cards.setSpacing(15)
-        cards.addWidget(self._pairing_card(), 11)
-        right = QVBoxLayout()
-        right.setSpacing(13)
-        right.addWidget(self._server_card())
-        right.addWidget(self._devices_card(), 1)
-        cards.addLayout(right, 10)
-        layout.addLayout(cards, 1)
+        layout.setContentsMargins(30, 32, 30, 25)
+        layout.setSpacing(12)
+        layout.addWidget(label(title, "hero"))
+        layout.addWidget(label(description, "subtitle"))
         layout.addSpacing(14)
+        return scroll, layout
 
-        footer = QHBoxLayout()
-        footer.setSpacing(6)
-        wifi = QLabel()
-        wifi.setPixmap(glyph("wifi", 15, "#be9eea", scale))
-        footer.addWidget(wifi)
-        footer.addWidget(label("Keep PocketBridge open while your phone is connected.", "small"))
-        footer.addStretch()
-        layout.addLayout(footer)
+    def _navigate(self, index: int) -> None:
+        self.pages.setCurrentIndex(index)
+
+    def _device_page_card(self) -> QFrame:
+        card, layout = pane("card", 22, 12)
+        layout.addWidget(label("Connected devices", "title"))
+        layout.addWidget(label("Disconnect a device any time to revoke its session.", "muted"))
+        self.devices_detail_count = label("0 online", "pill")
+        layout.addWidget(self.devices_detail_count, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.devices_detail_list = QVBoxLayout()
+        self.devices_detail_list.setSpacing(9)
+        layout.addLayout(self.devices_detail_list)
+        self.devices_empty = label("No paired devices yet. Scan the QR code on Overview to connect.", "small")
+        self.devices_empty.setWordWrap(True)
+        layout.addWidget(self.devices_empty)
+        return card
+
+    def _network_page_card(self) -> QFrame:
+        card, layout = pane("card", 22, 13)
+        layout.addWidget(label("Connection details", "title"))
+        self.network_status = label("Offline", "pill")
+        layout.addWidget(self.network_status, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(label("Local IP address", "caption"))
+        self.network_ip = label("—", "url")
+        self.network_ip.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.network_ip)
+        layout.addWidget(label("Secure connection URL", "caption"))
+        self.network_url = label("Available when online", "url")
+        self.network_url.setWordWrap(True)
+        self.network_url.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.network_url)
+        copy = button("Copy connection URL", symbol="copy")
+        copy.clicked.connect(self.copy_url)
+        layout.addWidget(copy, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.network_copy = copy
+        return card
+
+    def _settings_page_card(self) -> QFrame:
+        card, layout = pane("card", 22, 13)
+        layout.addWidget(label("Appearance", "title"))
+        layout.addWidget(label("Choose a theme or follow your Windows appearance.", "muted"))
+        self.appearance_selector = QComboBox()
+        for name, value in (("System", "system"), ("Light · Apple Arctic", "light"), ("Dark · Midnight Titanium", "dark")):
+            self.appearance_selector.addItem(name, value)
+        self.appearance_selector.setCurrentIndex(max(0, self.appearance_selector.findData(self.appearance)))
+        self.appearance_selector.currentIndexChanged.connect(self._save_appearance)
+        layout.addWidget(self.appearance_selector)
+        layout.addSpacing(10)
+        layout.addWidget(label("Connection", "title"))
+        layout.addWidget(label("Update the server port when the connection is stopped.", "muted"))
+        self.settings_button = button("Edit connection settings", symbol="settings")
+        self.settings_button.clicked.connect(self.edit_settings)
+        layout.addWidget(self.settings_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        return card
+
+    def _load_appearance(self) -> str:
+        from PySide6.QtCore import QSettings
+        value = QSettings("PocketBridge", "PocketBridge").value("appearance", "system")
+        return value if value in ("system", "light", "dark") else "system"
+
+    def _save_appearance(self) -> None:
+        from PySide6.QtCore import QSettings
+        self.appearance = self.appearance_selector.currentData()
+        QSettings("PocketBridge", "PocketBridge").setValue("appearance", self.appearance)
+        self._apply_theme()
+
+    def _apply_theme(self) -> None:
+        mode = current_appearance(self.appearance)
+        if mode == self._active_theme:
+            return
+        self._active_theme = mode
+        self.setStyleSheet(stylesheet(mode))
+        self.brand_icon.setPixmap(app_mark(36, mode))
+        for nav in self.navigation.buttons():
+            symbol = ("overview", "phone", "wifi", "settings")[self.navigation.id(nav)]
+            nav.setIcon(icon(symbol, 19, palette(mode)["secondary"]))
+        self.qr.set_theme(mode)
 
     def _pairing_card(self) -> QFrame:
-        card, layout = pane("card", 19, 5)
+        card, layout = pane("card", 22, 9)
         layout.addWidget(label("Pair a device", "title"))
         layout.addWidget(label("Scan with your phone’s camera, then enter the code.", "muted"))
         self.qr = QRCanvas()
-        layout.addStretch(1)
-        layout.addSpacing(10)
         layout.addWidget(self.qr, alignment=Qt.AlignmentFlag.AlignHCenter)
-        layout.addSpacing(10)
-        layout.addStretch(1)
 
         code_row = QHBoxLayout()
         code_row.setSpacing(7)
@@ -178,7 +282,7 @@ class MainWindow(QMainWindow):
                 digits.addSpacing(4)
             digit = label("·", "digit")
             digit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            digit.setFixedSize(25, 33)
+            digit.setFixedSize(27, 37)
             digits.addWidget(digit)
             self.digits.append(digit)
         code_row.addLayout(digits)
@@ -194,6 +298,7 @@ class MainWindow(QMainWindow):
         url_bar, url_layout = pane("inset", 5, 6, horizontal=True)
         url_layout.setContentsMargins(10, 4, 4, 4)
         self.url = label("Available when online", "url")
+        self.url.setWordWrap(True)
         self.url.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         url_layout.addWidget(self.url, 1)
         self.copy_button = button("Copy", symbol="copy")
@@ -276,6 +381,10 @@ class MainWindow(QMainWindow):
     def _render_devices(self, devices) -> None:
         while self.device_rows.count() > 1:
             self.device_rows.takeAt(0).widget().deleteLater()
+        while self.devices_detail_list.count():
+            item = self.devices_detail_list.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
         for device in sorted(devices, key=lambda entry: not entry.online):
             row, layout = pane("inset", 7, 7, horizontal=True)
             layout.addWidget(pictogram("phone", 33))
@@ -290,12 +399,29 @@ class MainWindow(QMainWindow):
             disconnect.clicked.connect(lambda _checked=False, device_id=device.id: self.server.disconnect(device_id))
             layout.addWidget(disconnect)
             self.device_rows.insertWidget(self.device_rows.count() - 1, row)
+            detailed, detail_layout = pane("inset", 11, 10, horizontal=True)
+            detail_layout.addWidget(pictogram("phone", 36))
+            info = QVBoxLayout()
+            info.setSpacing(2)
+            info.addWidget(label(device.name, "name"))
+            info.addWidget(label(f"{'●  Connected' if device.online else '○  Offline'}  ·  {device.address}", "small"))
+            detail_layout.addLayout(info, 1)
+            action = button("Disconnect")
+            action.setAccessibleName(f"Disconnect {device.name} at {device.address}")
+            action.clicked.connect(lambda _checked=False, device_id=device.id: self.server.disconnect(device_id))
+            detail_layout.addWidget(action)
+            self.devices_detail_list.addWidget(detailed)
         count = sum(device.online for device in devices)
         self.device_count.setText(f"{count} online")
         pill_tone(self.device_count, "online" if count else "neutral")
+        self.devices_detail_count.setText(f"{count} online")
+        pill_tone(self.devices_detail_count, "online" if count else "neutral")
+        self.devices_empty.setVisible(not devices)
         self.device_stack.setCurrentIndex(int(bool(devices)))
 
     def render(self) -> None:
+        if self.appearance == "system":
+            self._apply_theme()
         state = self.server.status
         running = state == "running"
         url = self.server.url if running else ""
@@ -323,12 +449,17 @@ class MainWindow(QMainWindow):
         self.server_badge.setText(f"●  {names[state]}")
         pill_tone(self.server_badge, "online" if running else "neutral" if state == "stopped" else "pending")
         self.ip.setText(self.address or "Unavailable")
+        self.network_ip.setText(self.address or "Unavailable")
         self.url.setText(url or "Available when online")
+        self.network_url.setText(url or "Available when online")
+        self.network_status.setText(names[state])
+        pill_tone(self.network_status, "online" if running else "neutral" if state == "stopped" else "pending")
         self.toggle.setText("Stop automatic reconnect" if self.want_server and state != "running" else {"stopped": "Start server", "starting": "Starting…", "running": "Stop server", "stopping": "Stopping…"}[state])
         self.toggle.setEnabled(self.want_server or (state == "stopped" and bool(self.address)))
         self.settings_button.setEnabled(state == "stopped")
         self.settings_button.setToolTip("Change the server port" if state == "stopped" else "Stop the server to change its port")
         self.copy_button.setEnabled(running)
+        self.network_copy.setEnabled(running)
         self.new_code.setEnabled(running)
         self.control_button.setEnabled(running)
         self.control_button.setText("Resume phone control" if running and not control else "Revoke phone control")

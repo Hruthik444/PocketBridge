@@ -1,71 +1,110 @@
 import qrcode
 from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
 
 
-STYLE = """
-QWidget { color: #f6f2ff; font-family: 'Segoe UI'; font-size: 14px; }
-QScrollArea, QWidget#content, QWidget#deviceList { background: transparent; border: 0; }
-QLabel#brand { font-size: 22px; font-weight: 700; }
-QLabel#hero { font-size: 40px; font-weight: 700; color: #f9f6ff; }
-QLabel#subtitle { font-size: 15px; color: #bcb3cf; }
-QLabel#title { font-size: 19px; font-weight: 650; }
-QLabel#muted { color: #b5abc6; }
-QLabel#small { font-size: 12px; color: #afa5c0; }
-QLabel#caption { font-size: 12px; color: #c8bcd9; font-weight: 650; }
+THEMES = {
+    "light": {
+        "background": "#F5F5F7", "surface": "#FFFFFF", "accent": "#007AFF",
+        "text": "#1D1D1F", "secondary": "#86868B", "border": "#E5E5EA",
+        "sidebar": "#ECEEF2", "inset": "#F7F8FA", "selected": "#DDEBFF",
+        "hover": "#E9F2FF", "disabled": "#B1B1B7", "on_accent": "#FFFFFF",
+    },
+    "dark": {
+        "background": "#101114", "surface": "#1C1D21", "accent": "#7CA5FF",
+        "text": "#F5F5F7", "secondary": "#98989D", "border": "#303238",
+        "sidebar": "#18191D", "inset": "#24262C", "selected": "#293950",
+        "hover": "#303748", "disabled": "#6C6D74", "on_accent": "#101114",
+    },
+}
+
+
+def palette(mode: str) -> dict[str, str]:
+    return THEMES["dark" if mode == "dark" else "light"]
+
+
+def current_appearance(preference: str) -> str:
+    if preference in ("light", "dark"):
+        return preference
+    from PySide6.QtWidgets import QApplication
+    scheme = QApplication.styleHints().colorScheme()
+    return "dark" if scheme == Qt.ColorScheme.Dark else "light"
+
+
+def stylesheet(mode: str) -> str:
+    c = palette(mode)
+    return """
+QWidget { color: %(text)s; font-family: 'Segoe UI'; font-size: 13px; }
+QMainWindow, QWidget#content, QStackedWidget#pages { background: %(background)s; }
+QScrollArea, QWidget#deviceList { background: transparent; border: 0; }
+QFrame#sidebar { background: %(sidebar)s; border-right: 1px solid %(border)s; }
+QLabel#brand { font-size: 18px; font-weight: 700; }
+QLabel#hero { font-size: 32px; font-weight: 700; }
+QLabel#subtitle { font-size: 14px; color: %(secondary)s; }
+QLabel#title { font-size: 17px; font-weight: 650; }
+QLabel#muted { color: %(secondary)s; }
+QLabel#small { font-size: 12px; color: %(secondary)s; }
+QLabel#eyebrow { color: %(secondary)s; font-size: 10px; font-weight: 700; }
+QLabel#caption { font-size: 12px; color: %(secondary)s; font-weight: 650; }
 QLabel#name { font-weight: 650; }
-QLabel#error { color: #ffb6ca; font-size: 12px; }
-QLabel#pill { border: 1px solid #554469; border-radius: 12px; padding: 3px 9px; color: #dbc9fb;
-              background: rgba(162, 123, 220, 22); font-size: 12px; font-weight: 650; }
-QLabel#pill[tone="online"] { color: #a3ebce; border-color: #3d655c; background: rgba(89, 188, 149, 23); }
-QLabel#pill[tone="neutral"] { color: #c4bbd3; border-color: #50445d; background: rgba(164, 143, 191, 16); }
-QLabel#pill[tone="pending"] { color: #f0d6a9; border-color: #665446; background: rgba(191, 151, 74, 18); }
-QLabel#digit { border: 1px solid #5a4770; border-radius: 7px; background: #251d33; color: #efe4ff;
-                font-family: 'Consolas'; font-size: 21px; font-weight: 700; }
-QLabel#url { font-family: 'Consolas'; font-size: 13px; color: #dfcef7; }
-QFrame#card { background: qlineargradient(x1:0, y1:0, x2:0.95, y2:1,
-               stop:0 rgba(47, 38, 63, 226), stop:1 rgba(30, 25, 43, 229));
-               border: 1px solid #483b57; border-radius: 22px; }
-QFrame#inset { background: rgba(15, 12, 25, 100); border: 1px solid #493c59; border-radius: 12px; }
-QFrame#empty { background: rgba(19, 14, 30, 82); border: 1px dashed #554564; border-radius: 13px; }
-QFrame#rule { background: #3e344d; border: 0; }
-QFrame#iconTile { background: rgba(164, 124, 233, 29); border: 1px solid #604a7a; border-radius: 12px; }
-QPushButton { color: #e5d8fb; background: rgba(167, 130, 227, 20); border: 1px solid #5e4b73;
-              padding: 7px 12px; border-radius: 9px; font-weight: 650; }
-QPushButton:hover { background: rgba(176, 143, 236, 48); border-color: #9274b2; }
-QPushButton:pressed { background: rgba(176, 143, 236, 66); }
-QPushButton:focus { border-color: #d0b4ff; }
-QPushButton:disabled { color: #91849f; border-color: #51425f; background: rgba(145, 120, 180, 12); }
-QPushButton#primary { color: #25173a; border: 1px solid #d0b7ff;
-              background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #d5bdff, stop:1 #ac8df2);
-              border-radius: 11px; padding: 9px 14px; font-size: 14px; }
-QPushButton#primary:hover { background: #dcc6ff; }
-QPushButton#primary:pressed { background: #b69aef; }
-QPushButton#primary:focus { border: 2px solid #f0e0ff; padding: 8px 13px; }
-QPushButton#primary:disabled { color: #af9bc5; border: 1px solid #67547c; background: #413352; }
+QLabel#error { color: #D45668; font-size: 12px; }
+QLabel#pill { border: 1px solid %(border)s; border-radius: 12px; padding: 4px 9px;
+              color: %(secondary)s; background: %(inset)s; font-size: 12px; font-weight: 650; }
+QLabel#pill[tone="online"] { color: %(online)s; border-color: %(online_border)s; background: %(online_bg)s; }
+QLabel#pill[tone="neutral"] { color: %(secondary)s; }
+QLabel#pill[tone="pending"] { color: %(pending)s; }
+QLabel#digit { border: 1px solid %(border)s; border-radius: 9px; background: %(inset)s;
+                color: %(text)s; font-family: 'Consolas'; font-size: 19px; font-weight: 700; }
+QLabel#url { font-family: 'Consolas'; font-size: 12px; color: %(text)s; }
+QFrame#card { background: %(surface)s; border: 1px solid %(border)s; border-radius: 18px; }
+QFrame#inset { background: %(inset)s; border: 1px solid %(border)s; border-radius: 11px; }
+QFrame#empty { background: %(inset)s; border: 1px dashed %(border)s; border-radius: 12px; }
+QFrame#iconTile { background: %(selected)s; border: 1px solid %(border)s; border-radius: 11px; }
+QPushButton { color: %(text)s; background: %(surface)s; border: 1px solid %(border)s;
+              padding: 8px 13px; border-radius: 10px; font-weight: 600; }
+QPushButton:hover { background: %(hover)s; }
+QPushButton:pressed { background: %(selected)s; }
+QPushButton:focus { border-color: %(accent)s; }
+QPushButton:disabled { color: %(disabled)s; border-color: %(border)s; background: %(inset)s; }
+QPushButton#primary { color: %(on_accent)s; border: 1px solid %(accent)s;
+              background: %(accent)s; border-radius: 11px; padding: 10px 14px; }
+QPushButton#primary:hover { background: %(accent_hover)s; }
+QPushButton#primary:disabled { color: %(disabled)s; border: 1px solid %(border)s; background: %(inset)s; }
 QPushButton#square { padding: 0; }
-QDialog { background: #20192c; }
-QSpinBox { background: #171220; border: 1px solid #6b5286; border-radius: 8px; padding: 6px 10px; }
+QPushButton#nav { background: transparent; border: 0; border-radius: 10px;
+                  padding: 12px 11px; text-align: left; font-size: 14px; }
+QPushButton#nav:hover { background: %(hover)s; }
+QPushButton#nav:checked { color: %(accent)s; background: %(selected)s; font-weight: 700; }
+QDialog { background: %(background)s; }
+QSpinBox, QComboBox { background: %(surface)s; color: %(text)s; border: 1px solid %(border)s;
+                      border-radius: 9px; padding: 8px 10px; min-height: 23px; }
+QComboBox QAbstractItemView { background: %(surface)s; color: %(text)s; selection-background-color: %(selected)s; }
 QScrollBar:vertical { width: 8px; background: transparent; margin: 3px 0; }
-QScrollBar::handle:vertical { background: #634d79; min-height: 28px; border-radius: 4px; }
+QScrollBar::handle:vertical { background: %(border)s; min-height: 30px; border-radius: 4px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
-"""
+""" % dict(
+        **c, online="#24865D" if mode == "light" else "#8DDEB2",
+        online_border="#A9DFC2" if mode == "light" else "#315945",
+        online_bg="#ECFAF2" if mode == "light" else "#21372C",
+        pending="#AA791E" if mode == "light" else "#E8BD68",
+        accent_hover="#0066D6" if mode == "light" else "#96B7FF",
+    )
+
+
+STYLE = stylesheet("light")
 
 
 class Backdrop(QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#15111f"))
-        for x, y, radius, color in ((0.12, 0.0, 620, "#3e2b58"), (1.03, 0.29, 560, "#312348")):
-            glow = QRadialGradient(self.width() * x, self.height() * y, radius)
-            glow.setColorAt(0, QColor(color))
-            glow.setColorAt(1, QColor(0, 0, 0, 0))
-            painter.fillRect(self.rect(), glow)
+        painter.fillRect(self.rect(), QColor(palette(current_appearance(
+            self.window().appearance if hasattr(self.window(), "appearance") else "system"
+        ))["background"]))
 
 
-def glyph(name: str, size: int = 24, color: str = "#d9c2ff", scale: float = 1) -> QPixmap:
+def glyph(name: str, size: int = 24, color: str = "#007AFF", scale: float = 1) -> QPixmap:
     pixmap = QPixmap(round(size * scale), round(size * scale))
     pixmap.setDevicePixelRatio(scale)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -81,7 +120,10 @@ def glyph(name: str, size: int = 24, color: str = "#d9c2ff", scale: float = 1) -
     def box(x, y, w, h, radius):
         painter.drawRoundedRect(QRectF(x, y, w, h), radius, radius)
 
-    if name == "bridge":
+    if name == "overview":
+        for x, y in ((3.5, 3.5), (13, 3.5), (3.5, 13), (13, 13)):
+            box(x, y, 7.5, 7.5, 1.5)
+    elif name == "bridge":
         painter.translate(12, 12)
         painter.rotate(-38)
         box(-8, -4.4, 10.4, 6.4, 3)
@@ -128,27 +170,25 @@ def glyph(name: str, size: int = 24, color: str = "#d9c2ff", scale: float = 1) -
     return pixmap
 
 
-def icon(name: str, size: int = 24, color: str = "#d9c2ff") -> QIcon:
+def icon(name: str, size: int = 24, color: str = "#007AFF") -> QIcon:
     result = QIcon()
     for scale in (1, 2):
         result.addPixmap(glyph(name, size, color, scale))
     return result
 
 
-def app_mark(size: int) -> QPixmap:
+def app_mark(size: int, mode: str = "light") -> QPixmap:
     result = QPixmap(size, size)
     result.fill(Qt.GlobalColor.transparent)
     painter = QPainter(result)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    paint = QRadialGradient(size * .2, size * .1, size)
-    paint.setColorAt(0, QColor("#e5d4ff"))
-    paint.setColorAt(1, QColor("#9d7ae9"))
-    painter.setBrush(paint)
+    painter.setBrush(QColor(palette(mode)["accent"]))
     painter.setPen(Qt.PenStyle.NoPen)
     inset = size * .02
     painter.drawRoundedRect(QRectF(inset, inset, size - inset * 2, size - inset * 2), size * .28, size * .28)
     mark_size = round(size * .65)
-    painter.drawPixmap((size - mark_size) // 2, (size - mark_size) // 2, glyph("bridge", mark_size, "#24143e"))
+    painter.drawPixmap((size - mark_size) // 2, (size - mark_size) // 2,
+                       glyph("bridge", mark_size, palette(mode)["on_accent"]))
     painter.end()
     return result
 
@@ -156,6 +196,7 @@ def app_mark(size: int) -> QPixmap:
 class QRCanvas(QWidget):
     def __init__(self):
         super().__init__()
+        self.mode = "light"
         self.setFixedSize(QSize(174, 174))
         self.matrix: list[list[bool]] = []
         self.opacity = QGraphicsOpacityEffect(self, opacity=1.0)
@@ -166,6 +207,10 @@ class QRCanvas(QWidget):
         self.reveal.setStartValue(0.55)
         self.reveal.setEndValue(1.0)
         self.setAccessibleName("QR code unavailable while the server is offline")
+
+    def set_theme(self, mode: str) -> None:
+        self.mode = mode
+        self.update()
 
     def set_url(self, url: str) -> None:
         self.setAccessibleName(f"Scan to open {url}" if url else "QR code unavailable while the server is offline")
@@ -183,13 +228,14 @@ class QRCanvas(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         canvas = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        painter.setBrush(QColor("#f8f4ff" if self.matrix else "#251d32"))
-        painter.setPen(QColor("#ffffff" if self.matrix else "#57446b"))
+        c = palette(self.mode)
+        painter.setBrush(QColor("#FFFFFF" if self.matrix else c["inset"]))
+        painter.setPen(QColor(c["border"]))
         painter.drawRoundedRect(canvas, 17, 17)
 
         if not self.matrix:
-            painter.drawPixmap(66, 54, glyph("qr", 42, "#b39bd2"))
-            painter.setPen(QColor("#cbb8e0"))
+            painter.drawPixmap(66, 54, glyph("qr", 42, c["secondary"]))
+            painter.setPen(QColor(c["secondary"]))
             font = QFont("Segoe UI")
             font.setPixelSize(12)
             painter.setFont(font)
@@ -199,7 +245,7 @@ class QRCanvas(QWidget):
         module = self.width() // len(self.matrix)
         inset = (self.width() - module * len(self.matrix)) // 2
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-        ink = QColor("#160e22")
+        ink = QColor("#101114")
         for y, row in enumerate(self.matrix):
             for x, dark in enumerate(row):
                 if dark:

@@ -368,9 +368,17 @@ def create_app(address: str, port: int, sessions: Sessions, encrypted: bool, mou
     async def style():
         return FileResponse(ASSETS / "style.css", media_type="text/css")
 
+    @app.get("/dashboard.css")
+    async def dashboard_style():
+        return FileResponse(ASSETS / "dashboard.css", media_type="text/css")
+
     @app.get("/app.js")
     async def script():
         return FileResponse(ASSETS / "app.js", media_type="application/javascript")
+
+    @app.get("/dashboard-ui.js")
+    async def dashboard_script():
+        return FileResponse(ASSETS / "dashboard-ui.js", media_type="application/javascript")
 
     @app.post("/api/pair")
     async def pair(request: Request):
