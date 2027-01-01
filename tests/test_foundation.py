@@ -75,6 +75,120 @@ class HTTP:
                        proxy=None, open_timeout=3, close_timeout=2, **options)
 
 
+class ScreenTests(unittest.TestCase):
+    def test_balanced_gpu_capture(self):
+        from pocketbridge.web import gpu_screen_command
+        command = gpu_screen_command("ffmpeg", "1080p", fps=30)
+        self.assertEqual(command[command.index("-framerate") + 1], "30")
+        self.assertEqual(command[command.index("-b:v") + 1], "5M")
+        self.assertEqual(command[command.index("-preset") + 1], "p2")
+        self.assertEqual(command[command.index("-filter_threads") + 1], "1")
+
+    def test_projection_uses_windows_standard_modes(self):
+        from pocketbridge.web import change_projection
+        with patch("pocketbridge.web.ctypes.windll.user32.SetDisplayConfig", return_value=0) as config:
+            change_projection("extend")
+            config.assert_called_with(0, None, 0, None, 0x84)
+            change_projection("internal")
+            config.assert_called_with(0, None, 0, None, 0x81)
+            with self.assertRaises(ValueError):
+                change_projection("external")
+
+    def test_monitor_specific_gpu_capture(self):
+        from pocketbridge.web import gpu_screen_command
+        monitor = {"id": r"\\.\DISPLAY2", "primary": False, "bounds": (-1920, 80, 0, 1160)}
+        command = gpu_screen_command("ffmpeg", "1080p", monitor)
+        self.assertEqual(command[command.index("-offset_x") + 1], "-1920")
+        self.assertEqual(command[command.index("-offset_y") + 1], "80")
+        self.assertEqual(command[command.index("-video_size") + 1], "1920x1080")
+
+    def test_display_selection(self):
+        from pocketbridge.web import selected_display
+        primary = {"id": "DISPLAY1", "primary": True, "bounds": (0, 0, 1920, 1080)}
+        second = {"id": "DISPLAY2", "primary": False, "bounds": (-1280, 0, 0, 720)}
+        with patch("pocketbridge.web.active_displays", return_value=[primary, second]):
+            self.assertIs(selected_display("primary"), primary)
+            self.assertIs(selected_display("DISPLAY2"), second)
+            self.assertIsNone(selected_display("DISPLAY3"))
+
+    def test_monitor_jpeg_capture_and_cursor_coordinates(self):
+        from PIL import Image
+        from pocketbridge.web import capture_screen
+        import io
+        monitor = {"id": "DISPLAY2", "primary": False, "bounds": (-1280, 50, 0, 770)}
+        with patch("PIL.ImageGrab.grab", return_value=Image.new("RGB", (1280, 720))) as grab, \
+             patch("pocketbridge.web.draw_screen_cursor") as cursor:
+            data = capture_screen("native", monitor)
+            grab.assert_called_once_with(bbox=(-1280, 50, 0, 770), all_screens=True)
+            with Image.open(io.BytesIO(data)) as frame:
+                self.assertEqual(frame.size, (1280, 720))
+            self.assertTrue(cursor.called)
+
+    def test_gpu_command_targets_60fps_and_nvenc(self):
+        from pocketbridge.web import gpu_screen_command
+        command = gpu_screen_command("ffmpeg", "2k")
+        self.assertEqual(command[command.index("-framerate") + 1], "60")
+        self.assertEqual(command[command.index("-c:v") + 1], "h264_nvenc")
+        self.assertIn("2560", command[command.index("-vf") + 1])
+        self.assertEqual(command[command.index("-draw_mouse") + 1], "1")
+        self.assertEqual(command[-1], "pipe:1")
+
+    def test_quality_modes_preserve_native_detail(self):
+        import io
+        from PIL import Image
+        from pocketbridge.web import capture_screen
+        for mode, expected in (("720p", (1280, 720)), ("1080p", (1920, 1080)),
+                               ("2k", (2560, 1440)), ("4k", (3840, 2160)),
+                               ("native", (3840, 2160))):
+            with patch("PIL.ImageGrab.grab", return_value=Image.new("RGB", (3840, 2160))):
+                with Image.open(io.BytesIO(capture_screen(mode))) as frame:
+                    self.assertEqual(frame.size, expected)
+        with patch("PIL.ImageGrab.grab", return_value=Image.new("RGB", (1920, 1080))):
+            with Image.open(io.BytesIO(capture_screen("4k"))) as frame:
+                self.assertEqual(frame.size, (1920, 1080))
+
+    def test_cursor_scaled_and_clipped(self):
+        from PIL import Image
+        from pocketbridge.web import draw_screen_cursor
+        image = Image.new("RGB", (640, 360), "gray")
+        draw_screen_cursor(image, (960, 540), (1920, 1080))
+        self.assertEqual(image.getpixel((320, 180)), (0, 0, 0))
+        self.assertEqual(image.getpixel((323, 190)), (255, 255, 255))
+        before = image.tobytes()
+        draw_screen_cursor(image, (-1, 20), (1920, 1080))
+        draw_screen_cursor(image, (1920, 20), (1920, 1080))
+        self.assertEqual(image.tobytes(), before)
+
+    def test_screen_requires_secure_live_authorized_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            certificate, _ = identity(Path(directory), "127.0.0.1")
+            server = ConnectionServer()
+            server.start("127.0.0.1", 0, certificate)
+            try:
+                wait_for(lambda: server.status == "running")
+                client = HTTP(server, certificate)
+                with patch("pocketbridge.web.capture_screen", return_value=b"test-jpeg") as capture:
+                    self.assertEqual(client.send("/api/screen", method="POST")[0], 403)
+                    self.assertEqual(client.pair(server.code)[0], 200)
+                    self.assertEqual(client.send("/api/screen", method="POST")[0], 403)
+                    with client.websocket() as live:
+                        live.recv(timeout=3)
+                        self.assertEqual(client.send("/api/screen", method="POST", origin="https://other.test")[0], 403)
+                        self.assertEqual(client.send("/api/screen?quality=invalid", method="POST")[0], 400)
+                        self.assertEqual(client.send("/api/displays")[0], 200)
+                        status, headers, body = client.send("/api/screen", method="POST")
+                        self.assertEqual(status, 200)
+                        self.assertEqual(headers["Content-Type"], "image/jpeg")
+                        self.assertEqual(body, b"test-jpeg")
+                        server.grant_control(False)
+                        live.recv(timeout=3)
+                        self.assertEqual(client.send("/api/screen", method="POST")[0], 403)
+                    self.assertEqual(client.send("/api/screen", method="POST")[0], 403)
+                    capture.assert_called_once_with("2k")
+            finally:
+                stop(server)
+
+
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.server = ConnectionServer()
@@ -311,23 +425,22 @@ class TouchpadTests(unittest.TestCase):
             finally:
                 stop(server)
 
-    def test_windows_movement_applies_pixel_delta(self):
+    def test_windows_movement_uses_native_relative_input(self):
         user = Mock()
-
-        def cursor_position(point):
-            position = ctypes.cast(point, ctypes.POINTER(ctypes.wintypes.POINT)).contents
-            position.x, position.y = -280, 300
-            return True
-
-        user.GetCursorPos.side_effect = cursor_position
+        from pocketbridge.touchpad import Input
+        def check_event(count, pointer, size):
+            event = ctypes.cast(pointer, ctypes.POINTER(Input)).contents
+            self.assertEqual(count, 1)
+            self.assertEqual(size, ctypes.sizeof(Input))
+            self.assertEqual((event.mouse.dx, event.mouse.dy), (37, -12))
+            self.assertEqual(event.mouse.flags, 0x0001)
+            return 1
+        user.SendInput.side_effect = check_event
         with patch("pocketbridge.touchpad.ctypes.windll", create=True) as libraries:
             libraries.user32 = user
             windows_mouse("move", 37, -12)
-            user.SetCursorPos.assert_called_once_with(-243, 288)
-            user.GetCursorPos.side_effect = None
-            user.GetCursorPos.return_value = False
-            windows_mouse("move", 10, 10)
-            self.assertEqual(user.SetCursorPos.call_count, 1)
+            user.SendInput.assert_called_once()
+            user.SetCursorPos.assert_not_called()
 
     def test_verified_tls_and_control_lifecycle(self):
         with tempfile.TemporaryDirectory() as directory:

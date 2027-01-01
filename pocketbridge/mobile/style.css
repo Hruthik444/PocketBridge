@@ -188,6 +188,21 @@ html.pad-expanded .speed-setting { flex: none; }
 .shortcut-entry span { flex: 1; overflow-wrap: anywhere; }
 .shortcut-entry button { width: auto; min-height: 36px; margin: 0; font-size: 12px; }
 .launcher-card textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 10px; border-radius: 12px; background: #21192e; color: #f5eeff; border: 1px solid #59436e; font: inherit; margin: 8px 0; }
+#screen-video { width: 100%; max-height: 80vh; object-fit: contain; background: black; }
+#screen-quality, #screen-engine, #screen-display { width: 100%; box-sizing: border-box; margin: 6px 0 12px; padding: 12px; border: 1px solid #514667; border-radius: 10px; background: #201b32; color: #f4efff; font: inherit; }
+#refresh-displays { width: auto; margin: 2px 0 8px; min-height: 38px; font-size: 13px; }
+#display-feedback { margin: 2px 0; overflow-wrap: anywhere; }
+.display-setup { margin: 8px 0 12px !important; padding: 11px 12px; border: 1px solid #63537b; border-radius: 12px; background: #211b32; }
+.display-setup summary { font-weight: 650; cursor: pointer; }
+.display-setup p { line-height: 1.55; }
+.display-setup a { color: #d9c8ff; overflow-wrap: anywhere; }
+#screen-toggle { width: 100%; }
+#screen-view[hidden] { display: none !important; }
+#screen-view { margin-top: 12px; background: #100f1b; border-radius: 12px; overflow: hidden; }
+#screen-image { display: block; width: 100%; height: auto; min-height: 80px; object-fit: contain; }
+#screen-view:fullscreen { display: flex; flex-direction: column; justify-content: center; }
+#screen-view:fullscreen #screen-image { flex: 1; min-height: 0; height: 0; }
+#screen-full { width: 100%; }
 #power-toggle { width: 100%; }
 #power-panel[hidden] { display: none !important; }
 #power-panel { margin-top: 12px; }
@@ -200,4 +215,49 @@ footer { gap: 7px; justify-content: center; margin-top: 20px; color: #a59cb8; fo
 @media (min-height: 740px) { .shell { padding-top: max(36px, env(safe-area-inset-top)); } .signal-art { height: 198px; } .spark-left { top: 116px; } .spark-right { top: 76px; } }
 @media (max-height: 600px) { .signal-art { height: 116px; } .spark-left { top: 75px; } .spark-right { top: 35px; } .intro { margin-bottom: 17px; } }
 @media (max-width: 355px) { .shell { padding-inline: 16px; } .glass { padding-inline: 15px; } }
+/* Keep pairing compact; expand the connected dashboard to the available viewport. */
+#dashboard > * { min-width: 0; }
+#screen-feedback { overflow-wrap: anywhere; }
+#screen-video { display: block; height: auto; }
+#screen-view:fullscreen #screen-video { flex: 1; min-height: 0; height: 0; max-height: none; }
+@media (min-width: 600px) {
+  .shell:has(#dashboard:not([hidden])) {
+    width: min(100%, 1600px);
+    padding: max(22px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  }
+  #dashboard:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  #dashboard > .intro, #screen-card, #dashboard > .touchpad-card { grid-column: 1 / -1; }
+  #dashboard > .glass { margin: 0; padding: 20px; }
+  #dashboard .intro { text-align: left; margin: 8px 0 0; }
+  #dashboard .intro h1 { font-size: 34px; }
+  #dashboard .intro p { max-width: none; margin: 6px 0 0; font-size: 14px; }
+  #dashboard .glass h2 { font-size: 19px; }
+  #screen-card .screen-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  #screen-card .screen-settings > div { min-width: 0; }
+  #screen-card select { margin: 0; min-width: 0; }
+  #screen-image, #screen-video { max-height: 70dvh; object-fit: contain; }
+  #touchpad { height: clamp(260px, 42dvh, 520px); }
+  .touchpad-row { grid-template-columns: minmax(0, 1fr) 54px; gap: 10px; }
+  .launch-grid button, .key-grid button, .media-grid button { min-height: 48px; font-size: 14px; }
+  #dashboard .device-card { grid-column: 1 / -1; }
+  #dashboard .device-card #disconnect { width: auto; min-width: 200px; }
+}
+@media (min-width: 1000px) and (orientation: landscape) {
+  #dashboard:not([hidden]) { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  #screen-card { grid-column: 1; }
+  #dashboard > .touchpad-card { grid-column: 2; }
+  #touchpad { height: clamp(200px, 40dvh, 420px); }
+  #screen-image, #screen-video { max-height: 55dvh; }
+}
+html.pad-expanded #dashboard > .touchpad-card {
+  padding: max(10px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+html.pad-expanded #touchpad { height: auto; min-height: 0; }
+#screen-view:fullscreen #screen-image, #screen-view:fullscreen #screen-video { max-height: none; }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

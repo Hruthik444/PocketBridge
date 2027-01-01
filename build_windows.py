@@ -25,7 +25,7 @@ def main() -> None:
         "--hidden-import", "uvicorn.protocols.websockets.websockets_sansio_impl",
         "--hidden-import", "uvicorn.lifespan.on",
         "--hidden-import", "uvicorn.loops.asyncio",
-        "--exclude-module", "IPython", "--exclude-module", "PIL", "--exclude-module", "numpy",
+        "--exclude-module", "IPython", "--hidden-import", "PIL.ImageGrab", "--exclude-module", "numpy",
         "main.py",
     ], cwd=root, check=True)
 

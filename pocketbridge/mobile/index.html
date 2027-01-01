@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#100f1b">
   <title>PocketBridge</title>
-  <link rel="stylesheet" href="/style.css">
-  <script src="/app.js?v=natural-scroll-2" defer></script>
+  <link rel="stylesheet" href="/style.css?v=responsive-tablet-1">
+  <script src="/app.js?v=multi-display-1" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -38,6 +38,52 @@
       <div class="intro">
         <h1 id="dashboard-title">Your <em>dashboard.</em></h1>
         <p>Control your laptop over local Wi-Fi.</p>
+      </div>
+      <div class="glass launcher-card" id="screen-card">
+        <h2>Live screen</h2>
+        <p>View your laptop screen or an extended Windows monitor over local Wi-Fi.</p>
+        <div class="screen-settings">
+        <div>
+        <label for="screen-display">Windows display</label>
+        <select id="screen-display" disabled><option value="primary">Primary display</option></select>
+        </div>
+        <div>
+        <label for="screen-quality">Screen quality</label>
+        <select id="screen-quality" disabled>
+          <option value="720p">720p · Performance</option>
+          <option value="1080p">1080p · Balanced</option>
+          <option value="2k" selected>2K · High quality</option>
+          <option value="4k">4K · Ultra quality</option>
+          <option value="native">Native · Original resolution</option>
+        </select>
+        </div>
+        <div>
+        <label for="screen-engine">Streaming mode</label>
+        <select id="screen-engine">
+          <option value="gpu" selected>GPU · 30 FPS balanced</option>
+          <option value="gpu24">GPU · 24 FPS low load</option>
+          <option value="gpu60">GPU · 60 FPS high performance</option>
+          <option value="jpeg">JPEG · Compatibility</option>
+        </select>
+        </div>
+        </div>
+        <p id="display-feedback" role="status">An extended screen requires a second monitor or a Windows virtual display driver.</p>
+        <button id="refresh-displays" class="secondary" type="button" disabled>Refresh displays</button>
+        <details class="display-setup" id="display-setup">
+          <summary>Set up iPad as second monitor</summary>
+          <p>Windows needs a virtual display driver before it can extend the desktop onto your iPad. PocketBridge does not install drivers automatically.</p>
+          <p>On your laptop, install a signed virtual display driver from its official release page, then create one virtual display in its Control app. Approve Windows administrator prompts only after checking the publisher.</p>
+          <p>Open Windows Settings → System → Display, choose <strong>Extend these displays</strong>, and arrange Display 2 beside your laptop screen. Return here and tap <strong>Refresh displays</strong>, then choose Display 2 and Start mirroring.</p>
+          <p><a href="https://github.com/VirtualDrivers/Virtual-Display-Driver/releases" target="_blank" rel="noopener noreferrer">Virtual Display Driver official releases</a></p>
+        </details>
+        <button id="screen-toggle" class="secondary" type="button" disabled>Mirror screen</button>
+        <button id="screen-extend" class="secondary" type="button" disabled>Extend screen</button>
+        <div id="screen-view" hidden>
+          <video id="screen-video" muted playsinline autoplay hidden></video>
+          <img id="screen-image" alt="Live laptop screen">
+          <button id="screen-full" class="secondary" type="button">Full screen</button>
+        </div>
+        <p id="screen-feedback" role="status"></p>
       </div>
       <div class="glass touchpad-card">
         <div class="touchpad-heading"><h2>Touchpad</h2><button id="expand-pad" type="button" aria-pressed="false">⛶ Expand</button></div>

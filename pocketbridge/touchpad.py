@@ -40,9 +40,9 @@ def command_message(data: dict):
 def windows_mouse(action: str, x: int, y: int) -> None:
     user = ctypes.windll.user32
     if action == "move":
-        position = wintypes.POINT()
-        if user.GetCursorPos(ctypes.byref(position)):
-            user.SetCursorPos(position.x + x, position.y + y)
+        # Let Windows coalesce movement notifications when the target app is busy.
+        event = Input(0, MouseInput(dx=x, dy=y, flags=0x0001))
+        user.SendInput(1, ctypes.byref(event), ctypes.sizeof(Input))
     elif action in ("click", "right_click"):
         down, up = (0x0008, 0x0010) if action == "right_click" else (0x0002, 0x0004)
         events = (Input * 2)(Input(0, MouseInput(flags=down)), Input(0, MouseInput(flags=up)))

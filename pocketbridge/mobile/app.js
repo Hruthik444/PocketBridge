@@ -60,6 +60,7 @@ function dashboardView(laptop) {
   byId("connection-text").textContent = "Connecting…";
   status("pending", "Connecting");
   openSocket();
+  refreshDisplays();
 }
 
 function scheduleReconnect() {
@@ -95,8 +96,13 @@ function openSocket() {
       receiveTouchSample(message);
       return;
     }
+    if (message.type === "cursor-applied") {
+      cursorMoves.delete(message.id);
+      return;
+    }
     if (message.type === "control") {
       setControl(message.enabled);
+      if (message.enabled) refreshDisplays();
       return;
     }
     if (message.type === "input-result") {
@@ -105,6 +111,7 @@ function openSocket() {
     }
     if (message.type !== "connected") return;
     setControl(message.enabled);
+    if (message.enabled) refreshDisplays();
     reconnectDelay = 900;
     status("online", "Connected");
     byId("connection-text").textContent = "Connected over local Wi-Fi";
@@ -133,6 +140,27 @@ code.addEventListener("input", () => {
   code.value = code.value.replace(/[^0-9]/g, "").slice(0, 6);
   if (Date.now() >= cooldownUntil) byId("pair-feedback").textContent = "";
   updatePairButton();
+});
+byId("screen-extend").addEventListener("click", async () => {
+  if (!control || mirrorActive || extendPending) return;
+  extendPending = true;
+  byId("screen-extend").disabled = true;
+  byId("screen-feedback").textContent = "Activating extended Windows display…";
+  try {
+    const result = await projectionRequest("extend");
+    extendedSession = true;
+    await refreshDisplays();
+    if (!control || document.hidden) { stopMirror(); return; }
+    screenDisplay.value = result.display;
+    if (!screenDisplay.value) throw new Error("Extended display not found.");
+    beginScreen();
+    byId("screen-toggle").textContent = "Stop extended screen";
+  } catch (error) {
+    stopMirror(error.message);
+  } finally {
+    extendPending = false;
+    byId("screen-extend").disabled = !control || mirrorActive;
+  }
 });
 
 form.addEventListener("submit", async (event) => {
@@ -280,8 +308,11 @@ let deltaX = 0;
 let deltaY = 0;
 let movementTimer;
 let lastMovement = -Infinity;
-let sampleTime = 0;
-let velocity = 0;
+let cursorQueuedAt;
+let cursorId = 0;
+const cursorMoves = new Set();
+const maxCursorInFlight = 4;
+const maxCursorQueueAge = 45;
 const movementInterval = 9;
 const testButton = byId("touch-test");
 const testResult = byId("touch-result");
@@ -312,8 +343,10 @@ function finishTouchTest(interrupted = false) {
     describeTiming("PocketBridge before sending", queue),
     describeTiming("Phone ↔ laptop round trip", roundTrip),
     describeTiming("Windows mouse API call", handler),
+    "Streaming: " + (mirrorActive ? byId("screen-engine").selectedOptions[0].textContent + " / " + byId("screen-quality").value : "Off"),
+    "Video buffer delay: " + (mirrorActive && screenVideo.buffered.length ? Math.round(Math.max(0, screenVideo.buffered.end(screenVideo.buffered.length - 1) - screenVideo.currentTime) * 1000) + " ms" : "Unavailable"),
     `Replies: ${roundTrip.length} of ${roundTrip.length + pending.size} sampled sends`,
-    `Moves skipped while the socket was buffered: ${offered}`,
+    `Cursor sends deferred while waiting for the laptop: ${offered}`,
   ].join("\n");
   copyTest.hidden = false;
 }
@@ -355,6 +388,8 @@ copyTest.addEventListener("click", async () => {
 
 function setControl(enabled, pausedMessage = "Phone control is paused on your laptop.") {
   control = enabled === true;
+  if (!control) cursorMoves.clear();
+  startDisplayPoll();
   if (!control) {
     finishTouchTest(true);
     if (root.classList.contains("pad-expanded")) setExpanded(false);
@@ -370,6 +405,11 @@ function setControl(enabled, pausedMessage = "Phone control is paused on your la
   updateLauncher();
   for (const el of document.querySelectorAll("[data-power], [data-clipboard], #shared-clipboard")) el.disabled = !control;
   byId("power-toggle").disabled = !control;
+  byId("screen-toggle").disabled = !control;
+  byId("screen-quality").disabled = !control;
+  byId("screen-display").disabled = !control;
+  byId("refresh-displays").disabled = !control;
+  if (!control) stopMirror();
   if (!control) {
     byId("shared-clipboard").value = "";
     setPowerPanel(false);
@@ -382,11 +422,16 @@ function setControl(enabled, pausedMessage = "Phone control is paused on your la
 
 function sendInput(type, x = 0, y = 0) {
   if (!control || socket?.readyState !== WebSocket.OPEN) return false;
-  if ((type === "move" || type === "scroll") && socket.bufferedAmount >= 256) {
+  if ((type === "move" && cursorMoves.size >= maxCursorInFlight) ||
+      ((type === "move" || type === "scroll") && socket.bufferedAmount >= 256)) {
     if (touchTest && type === "move") touchTest.offered += 1;
     return false;
   }
   const message = { type, x, y };
+  if (type === "move") {
+    message.cursor = cursorId++;
+    cursorMoves.add(message.cursor);
+  }
   if (touchTest && type === "move" && latestTouch !== undefined) {
     const now = performance.now();
     if (now >= touchTest.nextSample) {
@@ -403,7 +448,7 @@ function sendInput(type, x = 0, y = 0) {
 function resetGesture() {
   clearTimeout(movementTimer);
   movementTimer = undefined;
-  velocity = 0;
+  cursorQueuedAt = undefined;
   const captured = [...fingers.keys()];
   fingers.clear();
   syncGestureLock();
@@ -421,9 +466,17 @@ function center() {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
+function discardStaleCursorMovement(now) {
+  if (!scrolling && cursorQueuedAt !== undefined && now - cursorQueuedAt > maxCursorQueueAge) {
+    deltaX = deltaY = 0;
+    cursorQueuedAt = undefined;
+  }
+}
+
 function flushMovement() {
   clearTimeout(movementTimer);
   movementTimer = undefined;
+  discardStaleCursorMovement(performance.now());
   const limit = scrolling ? 480 : 512;
   const steps = (value) => Math.max(-limit, Math.min(limit, Math.trunc(value)));
   const x = steps(deltaX), y = steps(deltaY);
@@ -431,6 +484,7 @@ function flushMovement() {
     if (sendInput(scrolling ? "scroll" : "move", x, y)) {
       deltaX = scrolling ? deltaX - x : deltaX % 1;
       deltaY = scrolling ? deltaY - y : deltaY % 1;
+      cursorQueuedAt = undefined;
       lastMovement = performance.now();
     }
     if (Math.abs(deltaX) >= 1 || Math.abs(deltaY) >= 1) {
@@ -460,7 +514,6 @@ touchpad.addEventListener("pointerdown", (event) => {
   fingers.set(event.pointerId, point);
   syncGestureLock();
   previous = center();
-  sampleTime = event.timeStamp;
   touchpad.setPointerCapture(event.pointerId);
 });
 
@@ -495,18 +548,19 @@ function movePointer(event) {
     deltaX -= dx * 9;
     deltaY -= dy * 9;
   } else {
-    const elapsed = Math.max(4, event.timeStamp - sampleTime);
-    const sample = Math.min(2.5, Math.hypot(dx, dy) / elapsed);
-    velocity = elapsed > 48 ? sample : velocity * 0.35 + sample * 0.65;
-    const gain = Number(speed.value) * (1.7 + velocity * 0.9);
+    const now = performance.now();
+    discardStaleCursorMovement(now);
+    const gain = Number(speed.value) * 1.7;
     deltaX += dx * gain;
     deltaY += dy * gain;
+    if (Math.abs(deltaX) >= 1 || Math.abs(deltaY) >= 1) cursorQueuedAt ??= now;
   }
   previous = current;
-  sampleTime = event.timeStamp;
   const wait = movementInterval - (performance.now() - lastMovement);
-  if (wait <= 0) flushMovement();
-  else if (movementTimer === undefined) movementTimer = setTimeout(flushMovement, wait);
+  if (movementTimer === undefined) {
+    if (wait <= 0) flushMovement();
+    else movementTimer = setTimeout(flushMovement, wait);
+  }
 }
 
 touchpad.addEventListener("pointerrawupdate", movePointer);
@@ -745,4 +799,251 @@ for (const button of document.querySelectorAll("[data-power]")) {
     byId("power-feedback").textContent = result === "sent" ? "Windows accepted the request." : inputFeedback[result] || "Power request failed.";
   });
 }
+let mirrorGeneration = 0;
+const screenDisplay = byId("screen-display");
+const displayFeedback = byId("display-feedback");
+let displayPoll = null;
+function stopDisplayPoll() {
+  if (displayPoll !== null) clearInterval(displayPoll);
+  displayPoll = null;
+}
+function startDisplayPoll() {
+  stopDisplayPoll();
+  byId("screen-extend").disabled = !control || mirrorActive || extendPending;
+  if (paired && control) displayPoll = setInterval(() => {
+    if (extendedSession) projectionRequest("keep").catch(() => {});
+    if (!mirrorActive && !document.hidden) refreshDisplays();
+  }, 7000);
+}
+async function refreshDisplays() {
+  if (!paired || !control) {
+    screenDisplay.disabled = true;
+    byId("refresh-displays").disabled = true;
+    return;
+  }
+  const previous = screenDisplay.value;
+  try {
+    const response = await request("/api/displays");
+    if (!response.ok) throw new Error("Windows displays could not be detected.");
+    const {displays} = await response.json();
+    if (!paired || !control) return;
+    screenDisplay.replaceChildren();
+    displays.forEach((display, index) => {
+      const option = document.createElement("option");
+      option.value = display.primary ? "primary" : display.id;
+      option.textContent = (display.primary ? "Primary display" : "Display " + (index + 1)) +
+        " · " + display.width + " × " + display.height;
+      screenDisplay.append(option);
+    });
+    if (Array.from(screenDisplay.options).some(option => option.value === previous)) screenDisplay.value = previous;
+    const extra = displays.filter(display => !display.primary).length;
+    displayFeedback.textContent = extra
+      ? "Additional display detected. Choose it here, then start streaming."
+      : "Only your primary display is active. Extend Windows first using a physical or virtual display.";
+    if (mirrorActive && previous !== screenDisplay.value) {
+      stopMirror("The selected Windows display was removed or changed. Choose an available display to continue.");
+    }
+  } catch (error) {
+    displayFeedback.textContent = error.message || "Could not load Windows displays.";
+  }
+  screenDisplay.disabled = !control || !screenDisplay.options.length;
+  byId("refresh-displays").disabled = !control;
+}
+byId("refresh-displays").addEventListener("click", refreshDisplays);
+function screenQuery() {
+  return "?quality=" + encodeURIComponent(byId("screen-quality").value) +
+    "&display=" + encodeURIComponent(screenDisplay.value) +
+    "&fps=" + ({gpu24:24,gpu:30,gpu60:60}[byId("screen-engine").value] || 30);
+}
+let mirrorActive = false;
+let extendedSession = false;
+let extendPending = false;
+async function projectionRequest(mode) {
+  const response = await fetch("/api/projection/" + mode, {method:"POST", cache:"no-store", keepalive:mode === "stop"});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || "Display mode unavailable.");
+  return data;
+}
+let mirrorURL = null;
+let mirrorTimer = null;
+let mirrorAbort = null;
+const screenImage = byId("screen-image");
+const screenVideo = byId("screen-video");
+let videoURL = null;
+function clearVideo() {
+  screenVideo.pause();
+  screenVideo.removeAttribute("src");
+  screenVideo.load();
+  if (videoURL) URL.revokeObjectURL(videoURL);
+  videoURL = null;
+  screenVideo.hidden = true;
+  screenImage.hidden = false;
+}
+async function gpuMirror(generation) {
+  const abort = new AbortController();
+  mirrorAbort = abort;
+  let reader;
+  let startup = setTimeout(() => abort.abort(), 20000);
+  const active = () => mirrorActive && control && generation === mirrorGeneration;
+  try {
+    const quality = byId("screen-quality").value;
+    const level = ["720p", "1080p", "2k"].includes(quality) ? "33" : "34";
+    const mime = 'video/mp4; codecs="avc1.6400' + level + '"';
+    if (!window.MediaSource || !MediaSource.isTypeSupported(mime)) throw new Error("Phone browser does not support this H.264 profile. Try Chrome or a lower resolution.");
+    const source = new MediaSource();
+    videoURL = URL.createObjectURL(source);
+    screenVideo.hidden = false;
+    screenImage.hidden = true;
+    const opened = new Promise((resolve, reject) => {
+      source.addEventListener("sourceopen", resolve, {once:true});
+      abort.signal.addEventListener("abort", reject, {once:true});
+    });
+    screenVideo.src = videoURL;
+    await opened;
+    if (!active()) return;
+    const buffer = source.addSourceBuffer(mime);
+    const response = await fetch("/api/screen/video" + screenQuery(),
+      {method:"POST", signal:abort.signal, cache:"no-store"});
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || "GPU request failed (" + response.status + ")");
+    }
+    if (!response.body) throw new Error("Browser cannot receive streaming video");
+    reader = response.body.getReader();
+    let lastTime = performance.now(), lastFrames = 0;
+    const update = (operation) => new Promise((resolve, reject) => {
+      const done = () => { cleanup(); resolve(); };
+      const fail = () => { cleanup(); reject(new Error("Video buffer stopped")); };
+      const cleanup = () => {
+        buffer.removeEventListener("updateend", done);
+        buffer.removeEventListener("error", fail);
+        abort.signal.removeEventListener("abort", fail);
+      };
+      buffer.addEventListener("updateend", done);
+      buffer.addEventListener("error", fail);
+      abort.signal.addEventListener("abort", fail);
+      try { operation(); } catch { fail(); }
+    });
+    while (active()) {
+      const {done, value} = await reader.read();
+      if (done || !active()) break;
+      await update(() => buffer.appendBuffer(value));
+      if (buffer.buffered.length) {
+        const end = buffer.buffered.end(buffer.buffered.length - 1);
+        const start = buffer.buffered.start(0);
+        if (end - screenVideo.currentTime > 0.8) screenVideo.currentTime = Math.max(start, end - 0.25);
+        if (screenVideo.currentTime - start > 5) await update(() => buffer.remove(start, screenVideo.currentTime - 2));
+        if (screenVideo.paused) screenVideo.play().catch(() => {});
+        if (screenVideo.readyState >= 2) clearTimeout(startup);
+      }
+      const now = performance.now();
+      if (now - lastTime >= 1000) {
+        const frames = screenVideo.getVideoPlaybackQuality?.().totalVideoFrames;
+        const fps = frames == null ? "" : " · " + Math.round((frames - lastFrames) * 1000 / (now - lastTime)) + " FPS";
+        byId("screen-feedback").textContent = "GPU · " + screenVideo.videoWidth + " × " + screenVideo.videoHeight + fps;
+        lastFrames = frames || 0;
+        lastTime = now;
+      }
+    }
+    if (active()) throw new Error("GPU stream ended");
+  } catch (error) {
+    if (active()) {
+      const reason = abort.signal.aborted ? "GPU startup timed out" : (error?.message || "Video playback failed");
+      stopMirror("GPU error: " + reason + " · Select JPEG manually if needed.");
+    }
+  } finally {
+    clearTimeout(startup);
+    abort.abort();
+    if (reader) reader.cancel().catch(() => {});
+  }
+}
+function startMirrorStream() {
+  const generation = ++mirrorGeneration;
+  if (byId("screen-engine").value.startsWith("gpu")) gpuMirror(generation);
+  else mirrorFrame(generation);
+}
+function stopMirror(message = "") {
+  if (extendedSession) {
+    extendedSession = false;
+    projectionRequest("stop").then(refreshDisplays).catch(() => {});
+  }
+  mirrorGeneration++;
+  mirrorActive = false;
+  clearTimeout(mirrorTimer);
+  mirrorAbort?.abort();
+  clearVideo();
+  screenImage.removeAttribute("src");
+  if (mirrorURL) URL.revokeObjectURL(mirrorURL);
+  mirrorURL = null;
+  byId("screen-view").hidden = true;
+  byId("screen-toggle").textContent = "Mirror screen";
+  byId("screen-extend").disabled = !control || extendPending;
+  byId("screen-feedback").textContent = message;
+  if (document.fullscreenElement === byId("screen-view")) document.exitFullscreen().catch(() => {});
+}
+async function mirrorFrame(generation) {
+  if (!mirrorActive || !control || generation !== mirrorGeneration) return;
+  const started = performance.now();
+  const abort = new AbortController();
+  mirrorAbort = abort;
+  const timeout = setTimeout(() => abort.abort(), 5000);
+  try {
+    const quality = byId("screen-quality").value;
+    const response = await fetch("/api/screen" + screenQuery(), {method:"POST", signal:abort.signal, cache:"no-store"});
+    if (generation !== mirrorGeneration) return;
+    if (response.status !== 429) {
+      if (!response.ok) throw new Error("Screen unavailable.");
+      const blob = await response.blob();
+      if (generation !== mirrorGeneration) return;
+      const next = URL.createObjectURL(blob);
+      const previous = mirrorURL;
+      mirrorURL = next;
+      screenImage.src = next;
+      if (previous) URL.revokeObjectURL(previous);
+      byId("screen-feedback").textContent = "Live · " + quality.toUpperCase() + " · Local network";
+    }
+  } catch {
+    if (generation === mirrorGeneration) stopMirror("Screen stream stopped. Tap Start to retry.");
+    return;
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (generation === mirrorGeneration) mirrorTimer = setTimeout(() => mirrorFrame(generation), Math.max(0, 125 - (performance.now() - started)));
+}
+byId("screen-toggle").addEventListener("click", () => {
+  if (!control || extendPending) return;
+  if (mirrorActive) { stopMirror(); return; }
+  screenDisplay.value = "primary";
+  beginScreen();
+});
+function beginScreen() {
+  mirrorActive = true;
+  byId("screen-extend").disabled = true;
+  byId("screen-view").hidden = false;
+  byId("screen-toggle").textContent = "Stop mirroring";
+  byId("screen-feedback").textContent = "Connecting screen…";
+  startMirrorStream();
+}
+for (const id of ["screen-engine", "screen-quality", "screen-display"]) {
+  byId(id).addEventListener("change", () => {
+    if (!mirrorActive) return;
+    ++mirrorGeneration;
+    clearTimeout(mirrorTimer);
+    mirrorAbort?.abort();
+    clearVideo();
+    // Give the server time to release the previous encoder.
+    const generation = mirrorGeneration;
+    mirrorTimer = setTimeout(() => {
+      if (mirrorActive && generation === mirrorGeneration) startMirrorStream();
+    }, 500);
+  });
+}
+byId("screen-full").addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await byId("screen-view").requestFullscreen();
+  } catch { byId("screen-feedback").textContent = "Full screen unavailable in this browser. Rotate your phone instead."; }
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopMirror(); });
+window.addEventListener("pagehide", () => stopMirror());
 restore();
